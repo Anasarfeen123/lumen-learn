@@ -65,6 +65,7 @@ export function extractFile(
     xhr.onload = () => {
       readLines();
       if (xhr.status === 413) reject({ code: 'size', message: 'This file is too big.' } satisfies ExtractFailure);
+      else if (xhr.status === 429) reject({ code: 'rate-limited', message: 'A lot of pages came in at once. Please try again in a few minutes.' } satisfies ExtractFailure);
       else if (xhr.status === 404) reject({ code: 'config', message: "This version of Lumen can't read files (it's running without its server)." } satisfies ExtractFailure);
       else if (result) resolve(result);
       else reject(failure ?? ({ code: 'failed', message: 'Something went wrong while reading this file. Please try again.' } satisfies ExtractFailure));

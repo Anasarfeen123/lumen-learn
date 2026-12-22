@@ -115,7 +115,8 @@ export function Hub() {
   const unitIndex = Math.floor(path.length / UNIT_SIZE);
   const unit = unitAt(course, unitIndex);
   const unitDone = path.length - unitIndex * UNIT_SIZE;
-  const readToday = (lastReading()?.t ?? '').slice(0, 10) === new Date().toISOString().slice(0, 10);
+  const lastRead = lastReading()?.t;
+  const readToday = !!lastRead && dayKey(new Date(lastRead)) === today;
   const playedToday = Object.values(profile.playground).some((g) => dayKey(new Date(g.lastT)) === today);
   const goals = [
     { done: roundsToday > 0, label: 'Complete a lesson', go: onNext },

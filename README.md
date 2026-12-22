@@ -13,7 +13,7 @@ Lumo, a little crayon firefly, cheers you on, helps when you're stuck, and never
 
 <p>
   <a href="https://github.com/Anasarfeen123/lumen-learn/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Anasarfeen123/lumen-learn/actions/workflows/ci.yml/badge.svg" /></a>
-  <img alt="Unit tests" src="https://img.shields.io/badge/unit%20tests-209%20passing-2e8b57" />
+  <img alt="Unit tests" src="https://img.shields.io/badge/unit%20tests-215%20passing-2e8b57" />
   <img alt="Browser journeys" src="https://img.shields.io/badge/browser%20journeys-24%20passing-2e8b57" />
   <img alt="Deployed on Render" src="https://img.shields.io/badge/deployed%20on-Render-46e3b7?logo=render&logoColor=white" />
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-f2a65a" /></a>
@@ -268,7 +268,7 @@ flowchart LR
 <details>
 <summary><b>Privacy and safety</b></summary>
 
-- **Passwords** are hashed with scrypt. Sessions use an `httpOnly`, `SameSite` cookie whose token is stored only as a hash. Changes require a custom header (CSRF protection), and failed logins are rate-limited.
+- **Passwords** are hashed with scrypt. Sessions use an `httpOnly`, `SameSite` cookie whose token is stored only as a hash. Changes require a custom header (CSRF protection), and failed logins, sign-ups, AI requests and page uploads are rate-limited.
 - **Every query is scoped to the signed-in learner.** Deleting an account erases every table's rows for that learner.
 - **What the AI sees**: interest topics, skill names and words from Lumen's own word list. **Never** the learner's name, email, or anything they type or upload. The learner's name is also stripped from anything spoken by a cloud voice.
 - **Every AI reply is checked** before it's shown: length, banned words (no talk of tests, scores or conditions), no answers given away, only real choices picked. A template or rule-based answer is always there instead.
@@ -307,7 +307,7 @@ docs/           spec, brand boards, screenshots
 ## 🧪 Testing
 
 ```bash
-npm test             # 209 unit tests: engine, courses, practice, speller, segmentation, accounts, AI checks…
+npm test             # 215 unit tests: engine, courses, practice, speller, segmentation, accounts, AI checks…
 npm run typecheck
 npm run smoke        # with the app running: 24 real-browser journeys
 ```

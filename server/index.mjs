@@ -11,6 +11,7 @@ import { accountApi } from './account-api.mjs';
 import { personalApi } from './personal-api.mjs';
 import { closeDb, dbKind } from './db.mjs';
 import { logSetup } from './setup-log.mjs';
+import { overLimit } from './limits.mjs';
 
 const env = loadEnv();
 
@@ -46,7 +47,9 @@ const SECURITY_HEADERS = {
 };
 
 async function serveStatic(req, res) {
-  const path = decodeURIComponent((req.url || '/').split('?')[0]);
+  let path;
+  try { path = decodeURIComponent((req.url || '/').split('?')[0]); } catch { path = '\0'; } // e.g. "/%"
+  if (path.includes('\0')) { res.statusCode = 400; return res.end('Bad address.'); }
   let file = normalize(join(ROOT, path));
   if (!file.startsWith(ROOT)) { res.statusCode = 403; return res.end(); }
   try {
@@ -70,7 +73,14 @@ async function serveStatic(req, res) {
 const server = createServer((req, res) => {
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
   if (req.url === '/healthz') { res.setHeader('content-type', 'text/plain'); return res.end(`ok · database: ${dbKind()}`); }
-  return accountApi(req, res, () => personalApi(req, res, () => lumoApi(req, res, () => extractApi(req, res, () => serveStatic(req, res)))));
+  if (overLimit(req, res)) return;
+  // One bad request must never stop the server for everyone else.
+  Promise.resolve(accountApi(req, res, () => personalApi(req, res, () => lumoApi(req, res, () => extractApi(req, res, () => serveStatic(req, res))))))
+    .catch((e) => {
+      console.error('Request failed:', req.method, (req.url || '').split('?')[0], e);
+      if (!res.headersSent) res.statusCode = 500;
+      res.end();
+    });
 });
 server.listen(PORT, () => {
   console.log(`Lumen running at http://localhost:${PORT}`);

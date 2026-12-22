@@ -22,6 +22,7 @@
 // rate-limited; every data query is scoped to the signed-in user.
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { clientIp, limiter } from './limits.mjs';
 import { all, batch, now, one, run, USER_TABLES } from './db.mjs';
 
 const scryptAsync = promisify(scrypt);
@@ -106,20 +107,10 @@ export async function currentUser(req) {
   return row ?? null;
 }
 
-// Login rate limit: 8 tries per 15 minutes per email + address.
-const attempts = new Map();
-function tooManyAttempts(key) {
-  const t = Date.now();
-  const list = (attempts.get(key) ?? []).filter((x) => t - x < 15 * 60_000);
-  attempts.set(key, list);
-  return list.length >= 8;
-}
-/** The visitor's address: behind Fly/Render/etc. the socket is the proxy, so use the header it sets. */
-function clientIp(req) {
-  const h = req.headers;
-  return String(h['fly-client-ip'] ?? h['x-real-ip'] ?? String(h['x-forwarded-for'] ?? '').split(',')[0] ?? '').trim() || req.socket?.remoteAddress || '';
-}
-const noteAttempt = (key) => attempts.set(key, [...(attempts.get(key) ?? []), Date.now()]);
+// Wrong passwords: 8 per 15 minutes from one address, and 40 for one account however many addresses are used.
+const wrongHere = limiter(8, 15 * 60_000);
+const wrongAnywhere = limiter(40, 15 * 60_000);
+const signups = limiter(60, 60 * 60_000); // a class signing up together is fine
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -132,6 +123,7 @@ async function signup(req, res) {
   const name = String(body.name ?? '').trim().slice(0, 40);
   if (!EMAIL.test(email)) return send(res, 400, { error: 'Please enter a real email address.' });
   if (password.length < 8) return send(res, 400, { error: 'Please use a password of at least 8 characters.' });
+  if (signups.full(clientIp(req))) return send(res, 429, { error: 'Too many new accounts from here. Please try again in an hour.' });
   if (await one('SELECT 1 AS x FROM users WHERE email = ?', email)) return send(res, 409, { error: 'There is already an account with that email. Try logging in.' });
   const user = { id: id(), email, password_hash: await hashPassword(password), display_name: name, created_at: now() };
   const writes = [['INSERT INTO users (id, email, password_hash, display_name, created_at) VALUES (?, ?, ?, ?, ?)', user.id, user.email, user.password_hash, user.display_name, user.created_at]];
@@ -143,6 +135,7 @@ async function signup(req, res) {
     writes.push(['INSERT INTO library_progress (user_id, data, updated_at) VALUES (?, ?, ?)', user.id, JSON.stringify(body.library), now()]);
   }
   await batch(writes);
+  signups.note(clientIp(req));
   setSessionCookie(req, res, await createSession(user.id), SESSION_DAYS * 86400);
   return send(res, 201, { user: publicUser(user) });
 }
@@ -151,14 +144,15 @@ async function login(req, res) {
   const body = await readBody(req, MAX_JSON);
   const email = String(body.email ?? '').trim().toLowerCase();
   const key = `${email}|${clientIp(req)}`;
-  if (tooManyAttempts(key)) return send(res, 429, { error: 'Too many tries. Please wait a few minutes and try again.' });
+  if (wrongHere.full(key) || wrongAnywhere.full(email)) return send(res, 429, { error: 'Too many tries. Please wait a few minutes and try again.' });
   const user = await one('SELECT * FROM users WHERE email = ?', email);
   // Same message whether the email or the password was wrong.
   if (!user || !(await verifyPassword(String(body.password ?? ''), user.password_hash))) {
-    noteAttempt(key);
+    wrongHere.note(key);
+    wrongAnywhere.note(email);
     return send(res, 401, { error: "That email and password don't match." });
   }
-  attempts.delete(key);
+  wrongHere.clear(key);
   setSessionCookie(req, res, await createSession(user.id), SESSION_DAYS * 86400);
   return send(res, 200, { user: publicUser(user) });
 }

@@ -66,9 +66,12 @@ const ttsModel = () => process.env.GROQ_TTS_MODEL || 'canopylabs/orpheus-v1-engl
 export const TTS_VOICES = ['hannah', 'autumn', 'diana', 'austin', 'daniel', 'troy'];
 const GROQ_LABELS = { hannah: 'Hannah', autumn: 'Autumn', diana: 'Diana', austin: 'Austin', daniel: 'Daniel', troy: 'Troy' };
 
+/** Set for an hour when Fish Audio turns our key down (expired or revoked), so the next voice takes over. */
+let fishRejectedUntil = 0;
+
 /** Which natural voice service to use: Fish Audio, then Google Chirp 3 HD, then Groq Orpheus. */
 export function ttsProvider() {
-  if (fishConfigured()) return 'fish';
+  if (fishConfigured() && !(Date.now() < fishRejectedUntil && (googleConfigured() || process.env.GROQ_API_KEY))) return 'fish';
   if (googleConfigured()) return 'google';
   return process.env.GROQ_API_KEY ? 'groq' : 'none';
 }
@@ -314,6 +317,11 @@ async function synthesize(text, voice, style) {
         throw new RateLimited(e.message);
       }
       tts = { state: 'error', checkedAt: Date.now(), message: String(e.message || e) };
+      if (e instanceof FishError && e.status === 401) {
+        fishRejectedUntil = Date.now() + 60 * 60_000;
+        console.warn('Fish Audio did not accept FISH_API_KEY. Renew it at https://fish.audio; trying another voice until then.');
+        if (ttsProvider() !== 'fish') return synthesize(text, defaultVoice(), style);
+      }
       throw e;
     }
   }
@@ -406,7 +414,9 @@ function speech(text, voice, style) {
 /** Checks (at most every 10 minutes, or on request) whether the natural voice works with this key. */
 async function ttsStatus(force = false) {
   if (ttsProvider() === 'none') return { state: 'off', message: 'Add GOOGLE_TTS_API_KEY (or GROQ_API_KEY) to .env' };
-  const fresh = Date.now() - tts.checkedAt < 10 * 60_000;
+  const age = Date.now() - tts.checkedAt;
+  const fresh = age < 10 * 60_000;
+  if (force && age < 10_000) return tts; // repeated refreshes mustn't spend the speech quota
   if (!force && fresh && tts.state !== 'unknown') return tts;
   try {
     // Uses the disk cache when it can, so checking doesn't spend the speech quota.
@@ -503,7 +513,7 @@ export async function lumoApi(req, res, next) {
         const { audio, local } = await speechWithFallback(text, voice, style);
         res.statusCode = 200;
         res.setHeader('x-lumo-voice', local ? 'local' : ttsProvider());
-        res.setHeader('content-type', !local && (ttsProvider() === 'google' || ttsProvider() === 'fish') ? 'audio/mpeg' : 'audio/wav');
+        res.setHeader('content-type', audio.subarray(0, 4).toString('latin1') === 'RIFF' ? 'audio/wav' : 'audio/mpeg');
         res.setHeader('cache-control', 'private, max-age=86400');
         return res.end(audio);
       } catch (e) {

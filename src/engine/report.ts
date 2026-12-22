@@ -1,6 +1,7 @@
 // The grown-up view's numbers (references/06-grown-up-view.md). Sections need
 // at least 5 answers per tag; less than that is noise dressed up as insight.
 import { masteryOf, weakestTag } from './adaptive';
+import { dayKey } from './progression';
 import { GAME_FOR_TAG, PLAIN_NAME, SKILLS, capitalize } from './tags';
 import type { GameId, Tag } from './types';
 import type { Profile } from '../state/profile';
@@ -107,7 +108,7 @@ export function buildReport(p: Profile, now = new Date()): Report {
     const inDay = p.rounds.filter((r) => { const t = new Date(r.t).getTime(); return t >= d.getTime() && t < end; });
     days.push({
       label: d.toLocaleDateString('en', { weekday: 'short' }),
-      date: d.toISOString().slice(0, 10),
+      date: dayKey(d),
       seconds: inDay.reduce((s, r) => s + r.seconds, 0),
       rounds: inDay.length,
     });

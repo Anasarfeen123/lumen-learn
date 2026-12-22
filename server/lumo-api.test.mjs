@@ -131,6 +131,26 @@ describe('Fish Audio voice', () => {
     expect(sent.prosody.speed).toBeLessThan(1);
   });
 
+  it('when Fish turns the key down, the Groq voice takes over', async () => {
+    process.env.FISH_API_KEY = 'expired';
+    const groqKey = process.env.GROQ_API_KEY;
+    process.env.GROQ_API_KEY = 'groq-test';
+    const urls = [];
+    globalThis.fetch = async (url) => {
+      urls.push(String(url));
+      return String(url).includes('fish.audio') ? new Response('no', { status: 401 }) : new Response(Buffer.from('RIFFfake'), { status: 200 });
+    };
+    try {
+      const line = () => `Rejected key ${Math.random().toString(36).replace(/[^a-z]/g, '')}.`;
+      const first = await callSpeech({ text: line(), style: 'lumo', voice: 'default' });
+      expect(first.headers).toMatchObject({ 'x-lumo-voice': 'groq', 'content-type': 'audio/wav' });
+      await callSpeech({ text: line(), style: 'lumo' });
+      expect(urls.filter((u) => u.includes('fish.audio'))).toHaveLength(1); // not asked again
+    } finally {
+      if (groqKey === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = groqKey;
+    }
+  });
+
   it('when the free quota is used up, Lumo still speaks with the local voice', async () => {
     const { localEngine } = await import('./local-tts.mjs');
     if (!(await localEngine())) return; // no espeak-ng/Piper on this machine
